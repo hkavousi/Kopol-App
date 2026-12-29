@@ -31,68 +31,81 @@ draft.oninput=()=>count.textContent=fa(parts(draft.value).length)+' کار'
 add.onclick=()=>{let a=parts(draft.value).map(parse);if(!a.length)return draft.focus();tab=0;filter.value='';if(save([...a,...tasks])){draft.value='';draft.oninput()}}
 theme.onclick=()=>localStorage.mode=document.body.classList.toggle('dark')?'dark':'light'
 document.body.classList.toggle('dark',localStorage.mode==='dark')
-let micReady=false
-mic.setAttribute('aria-pressed','false')
+let worker,ready=false,timeoutId,stopTimer
 hint.setAttribute('role','status')
-hint.textContent='برای شروع، میکروفون رو بزن'
-function resetMic(){
- rec=null
- mic.classList.remove('live')
- mic.setAttribute('aria-pressed','false')
- mic.disabled=false
+function statusMsg(s,disabled=false){
+ hint.textContent=s
+ mic.disabled=disabled
+ mic.classList.toggle('live',!!rec)
+ mic.setAttribute('aria-pressed',String(!!rec))
+ mic.setAttribute('aria-label',rec?'توقف ضبط':ready?'ضبط فارسی':'آماده‌سازی مدل فارسی')
+}
+function resetVoice(s){
+ clearTimeout(timeoutId)
+ worker?.terminate()
+ worker=null
+ ready=false
+ statusMsg(s)
+}
+function prepare(){
+ statusMsg('آماده‌سازی مدل روی دستگاه…',true)
+ worker=new Worker('./voice.js?v=3',{type:'module'})
+ worker.onerror=()=>resetVoice('اجرای مدل ممکن نشد. دوباره امتحان کن.')
+ worker.onmessage=({data})=>{
+  if(data.count)return statusMsg('آماده‌سازی فایل '+fa(data.count)+' از '+fa(data.total)+'…',true)
+  clearTimeout(timeoutId)
+  if(data.error)return resetVoice((ready?'تبدیل صدا انجام نشد. ':'دریافت مدل ناموفق بود. اینترنت و فضای گوشی رو بررسی کن. ')+data.error.slice(0,55))
+  if(data.ready){ready=true;localStorage.voiceTiny='3';return statusMsg('آماده‌ست. برای ضبط بزن، برای پایان دوباره بزن.')}
+  if(data.text){
+    draft.value+=(draft.value?'\n':'')+data.text
+    draft.oninput()
+    statusMsg('متن رو بررسی کن و ثبت سریع رو بزن')
+  }else statusMsg('صدایی تشخیص داده نشد. دوباره ضبط کن.')
+ }
+ timeoutId=setTimeout(()=>resetVoice('آماده‌سازی طول کشید. دوباره بزن.'),240000)
+ worker.postMessage('init')
 }
 mic.onclick=async()=>{
- if(rec){try{rec.stop()}catch{resetMic()}return}
- const Engine=window.SpeechRecognition||window.webkitSpeechRecognition
- if(!Engine){hint.textContent='تشخیص گفتار اینجا در دسترس نیست. لینک رو در Safari باز کن یا از دیکتهٔ کیبورد استفاده کن.';draft.focus();return}
- if(!micReady&&navigator.mediaDevices?.getUserMedia){
-   mic.disabled=true
-   hint.textContent='در حال بررسی میکروفون… اگر اجازه خواست، Allow رو بزن.'
-   try{
-     const stream=await navigator.mediaDevices.getUserMedia({audio:true})
-     stream.getTracks().forEach(track=>track.stop())
-     micReady=true
-   }catch(e){
-     hint.textContent=({'NotAllowedError':'دسترسی میکروفون مسدوده. مجوز سایت رو در Safari بررسی کن.','NotFoundError':'میکروفونی پیدا نشد.','NotReadableError':'میکروفون در دسترس نیست. تماس یا ضبط فعال رو ببند.'})[e.name]||'میکروفون باز نشد. '+e.name
-     return
-   }finally{mic.disabled=false}
- }
- let session,received=false
- function fail(code){
-   if(session!==rec)return
-   resetMic()
-   if(code==='audio-capture')micReady=false
-   const messages={
-     'not-allowed':'اجازهٔ تشخیص گفتار داده نشد. لینک رو مستقیم در Safari امتحان کن.',
-     'service-not-allowed':'سرویس تشخیص گفتار در این حالت مجاز نیست. در Safari امتحان کن.',
-     'language-not-supported':'تشخیص گفتار فارسی در این مرورگر پشتیبانی نمی‌شه.',
-     'audio-capture':'تشخیص گفتار به صدای میکروفون دسترسی پیدا نکرد.',
-     'network':'ارتباط با سرویس گفتار برقرار نشد. اینترنت رو بررسی کن.',
-     'no-speech':'صدایی تشخیص داده نشد. دوباره بزن و صحبت کن.',
-     'aborted':'تشخیص گفتار متوقف شد. دوباره امتحان کن.'
-   }
-   hint.textContent=(messages[code]||'تشخیص گفتار شروع نشد.')+' ('+code+')'
- }
+ if(rec){rec.stop();return}
+ if(!ready){try{prepare()}catch{resetVoice('مرورگر امکان اجرای مدل رو نداره.')}return}
+ let stream,ctx
+ const release=()=>{clearTimeout(stopTimer);stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});rec=null}
  try{
-   session=new Engine()
-   rec=session
-   session.lang='fa-IR'
-   session.onstart=()=>{if(rec===session){mic.classList.add('live');mic.setAttribute('aria-pressed','true');hint.textContent='گوش می‌دم…'}}
-   session.onresult=e=>{
-     if(rec!==session)return
-     const words=e.results[0][0].transcript.trim()
-     if(!words)return
-     received=true
-     draft.value+=(draft.value?'\n':'')+words
-     draft.oninput()
-     hint.textContent='بررسی کن و ثبت سریع رو بزن'
-   }
-   session.onerror=e=>fail(e.error)
-   session.onend=()=>{if(rec===session){resetMic();if(!received)hint.textContent='متنی دریافت نشد. دوباره امتحان کن.'}}
-   hint.textContent='در حال شروع تشخیص گفتار…'
-   session.start()
- }catch(e){if(!session)session=rec;fail(e.name)}
+  statusMsg('در انتظار اجازهٔ میکروفون…',true)
+  ctx=new AudioContext()
+  await ctx.resume()
+  stream=await navigator.mediaDevices.getUserMedia({audio:true})
+  const recording=new MediaRecorder(stream),chunks=[]
+  recording.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+  recording.onerror=()=>{release();statusMsg('ضبط قطع شد. دوباره بزن.')}
+  recording.onstop=async()=>{
+    if(recording!==rec)return
+    clearTimeout(stopTimer)
+    stream.getTracks().forEach(t=>t.stop())
+    rec=null
+    statusMsg('تبدیل صدا روی دستگاه…',true)
+    try{
+      const audio=await ctx.decodeAudioData(await new Blob(chunks,{type:recording.mimeType}).arrayBuffer())
+      const offlineCtx=new OfflineAudioContext(1,Math.ceil(audio.duration*16000),16000)
+      const input=offlineCtx.createBufferSource()
+      input.buffer=audio;input.connect(offlineCtx.destination);input.start()
+      const samples=(await offlineCtx.startRendering()).getChannelData(0).slice()
+      let power=0
+      for(const v of samples)power+=v*v
+      if(samples.length<4800||power/samples.length<0.000001)return statusMsg('صدا خیلی کوتاه یا ضعیف بود. دوباره بزن.')
+      worker.postMessage(samples,[samples.buffer])
+      timeoutId=setTimeout(()=>resetVoice('پردازش طول کشید. کوتاه‌تر ضبط کن.'),120000)
+    }catch{statusMsg('خواندن صدا ممکن نشد. دوباره ضبط کن.')}
+    finally{release()}
+  }
+  recording.start()
+  rec=recording
+  statusMsg('در حال ضبط • برای پایان دوباره بزن (حداکثر ۲۵ ثانیه)')
+  stopTimer=setTimeout(()=>{if(recording.state==='recording')recording.stop()},25000)
+ }catch(e){release();statusMsg(e.name==='NotAllowedError'?'دسترسی میکروفون رو در تنظیمات سایت مجاز کن.':'ضبط شروع نشد. '+e.name)}
 }
+window.addEventListener('pagehide',()=>{if(rec?.state==='recording'){rec.stop();rec.stream.getTracks().forEach(t=>t.stop())}})
+if(localStorage.voiceTiny==='3'&&window.caches)caches.open('voice-kopol-tiny-v1').then(c=>c.keys()).then(keys=>{if(keys.length>=9&&!worker)prepare()}).catch(()=>{})
 ics.onclick=()=>{if(!dateBox.value||!clock.value||!titleBox.value.trim())return alert('عنوان، تاریخ و ساعت لازم است');let stamp=d=>d.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z',start=new Date(dateBox.value+'T'+clock.value),a=document.createElement('a');a.download='Kopol.ics';a.href=URL.createObjectURL(new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kopol//FA','BEGIN:VEVENT','UID:'+current.id+'@kopol','DTSTAMP:'+stamp(new Date()),'DTSTART:'+stamp(start),'DTEND:'+stamp(new Date(+start+1800000)),'SUMMARY:'+titleBox.value.replace(/[;,\\]/g,'\\$&'),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Kopol','TRIGGER:-PT'+lead.value+'M','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n')],{type:'text/calendar'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 notice.onclick=()=>notice.hidden=true
 function tick(){if(document.hidden)return;let due=tasks.filter(x=>!x.done&&!x.alerted&&x.date&&x.time&&Date.now()>=+new Date(x.date+'T'+x.time)-x.lead*60000);if(due.length){notice.textContent='یادآوری • '+due.map(x=>x.title).join('، ')+' ×';notice.hidden=false;save(tasks.map(x=>due.includes(x)?{...x,alerted:true}:x))}else render()}
@@ -103,3 +116,4 @@ if('serviceWorker' in navigator){
  document.getElementById('offline').textContent='✓ فهرست برای استفادهٔ آفلاین آماده است'
  }).catch(()=>{document.getElementById('offline').textContent='ذخیرهٔ آفلاین فعال نشد'})
 }
+
