@@ -31,7 +31,68 @@ draft.oninput=()=>count.textContent=fa(parts(draft.value).length)+' کار'
 add.onclick=()=>{let a=parts(draft.value).map(parse);if(!a.length)return draft.focus();tab=0;filter.value='';if(save([...a,...tasks])){draft.value='';draft.oninput()}}
 theme.onclick=()=>localStorage.mode=document.body.classList.toggle('dark')?'dark':'light'
 document.body.classList.toggle('dark',localStorage.mode==='dark')
-mic.onclick=()=>{if(rec)return rec.stop();try{rec=new (window.SpeechRecognition||window.webkitSpeechRecognition)();rec.lang='fa-IR';rec.onresult=e=>{draft.value+=(draft.value?'\n':'')+e.results[0][0].transcript;draft.oninput();hint.textContent='بررسی کن و ثبت سریع رو بزن'};rec.onerror=()=>hint.textContent='از دیکتهٔ کیبورد یا تایپ استفاده کن';rec.onend=()=>{rec=null;mic.classList.remove('live');if(hint.textContent==='گوش می‌دم…')hint.textContent='دوباره امتحان کن'};rec.start();mic.classList.add('live');hint.textContent='گوش می‌دم…'}catch{rec=null;hint.textContent='از دیکتهٔ کیبورد یا تایپ استفاده کن';draft.focus()}}
+let micReady=false
+mic.setAttribute('aria-pressed','false')
+hint.setAttribute('role','status')
+hint.textContent='برای شروع، میکروفون رو بزن'
+function resetMic(){
+ rec=null
+ mic.classList.remove('live')
+ mic.setAttribute('aria-pressed','false')
+ mic.disabled=false
+}
+mic.onclick=async()=>{
+ if(rec){try{rec.stop()}catch{resetMic()}return}
+ const Engine=window.SpeechRecognition||window.webkitSpeechRecognition
+ if(!Engine){hint.textContent='تشخیص گفتار اینجا در دسترس نیست. لینک رو در Safari باز کن یا از دیکتهٔ کیبورد استفاده کن.';draft.focus();return}
+ if(!micReady&&navigator.mediaDevices?.getUserMedia){
+   mic.disabled=true
+   hint.textContent='در حال بررسی میکروفون… اگر اجازه خواست، Allow رو بزن.'
+   try{
+     const stream=await navigator.mediaDevices.getUserMedia({audio:true})
+     stream.getTracks().forEach(track=>track.stop())
+     micReady=true
+   }catch(e){
+     hint.textContent=({'NotAllowedError':'دسترسی میکروفون مسدوده. مجوز سایت رو در Safari بررسی کن.','NotFoundError':'میکروفونی پیدا نشد.','NotReadableError':'میکروفون در دسترس نیست. تماس یا ضبط فعال رو ببند.'})[e.name]||'میکروفون باز نشد. '+e.name
+     return
+   }finally{mic.disabled=false}
+ }
+ let session,received=false
+ function fail(code){
+   if(session!==rec)return
+   resetMic()
+   if(code==='audio-capture')micReady=false
+   const messages={
+     'not-allowed':'اجازهٔ تشخیص گفتار داده نشد. لینک رو مستقیم در Safari امتحان کن.',
+     'service-not-allowed':'سرویس تشخیص گفتار در این حالت مجاز نیست. در Safari امتحان کن.',
+     'language-not-supported':'تشخیص گفتار فارسی در این مرورگر پشتیبانی نمی‌شه.',
+     'audio-capture':'تشخیص گفتار به صدای میکروفون دسترسی پیدا نکرد.',
+     'network':'ارتباط با سرویس گفتار برقرار نشد. اینترنت رو بررسی کن.',
+     'no-speech':'صدایی تشخیص داده نشد. دوباره بزن و صحبت کن.',
+     'aborted':'تشخیص گفتار متوقف شد. دوباره امتحان کن.'
+   }
+   hint.textContent=(messages[code]||'تشخیص گفتار شروع نشد.')+' ('+code+')'
+ }
+ try{
+   session=new Engine()
+   rec=session
+   session.lang='fa-IR'
+   session.onstart=()=>{if(rec===session){mic.classList.add('live');mic.setAttribute('aria-pressed','true');hint.textContent='گوش می‌دم…'}}
+   session.onresult=e=>{
+     if(rec!==session)return
+     const words=e.results[0][0].transcript.trim()
+     if(!words)return
+     received=true
+     draft.value+=(draft.value?'\n':'')+words
+     draft.oninput()
+     hint.textContent='بررسی کن و ثبت سریع رو بزن'
+   }
+   session.onerror=e=>fail(e.error)
+   session.onend=()=>{if(rec===session){resetMic();if(!received)hint.textContent='متنی دریافت نشد. دوباره امتحان کن.'}}
+   hint.textContent='در حال شروع تشخیص گفتار…'
+   session.start()
+ }catch(e){if(!session)session=rec;fail(e.name)}
+}
 ics.onclick=()=>{if(!dateBox.value||!clock.value||!titleBox.value.trim())return alert('عنوان، تاریخ و ساعت لازم است');let stamp=d=>d.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z',start=new Date(dateBox.value+'T'+clock.value),a=document.createElement('a');a.download='Kopol.ics';a.href=URL.createObjectURL(new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kopol//FA','BEGIN:VEVENT','UID:'+current.id+'@kopol','DTSTAMP:'+stamp(new Date()),'DTSTART:'+stamp(start),'DTEND:'+stamp(new Date(+start+1800000)),'SUMMARY:'+titleBox.value.replace(/[;,\\]/g,'\\$&'),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Kopol','TRIGGER:-PT'+lead.value+'M','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n')],{type:'text/calendar'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 notice.onclick=()=>notice.hidden=true
 function tick(){if(document.hidden)return;let due=tasks.filter(x=>!x.done&&!x.alerted&&x.date&&x.time&&Date.now()>=+new Date(x.date+'T'+x.time)-x.lead*60000);if(due.length){notice.textContent='یادآوری • '+due.map(x=>x.title).join('، ')+' ×';notice.hidden=false;save(tasks.map(x=>due.includes(x)?{...x,alerted:true}:x))}else render()}
