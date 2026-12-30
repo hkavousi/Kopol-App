@@ -1,5 +1,5 @@
-const prefix='kopol-'+self.registration.scope+'-',version=prefix+'7.1'
-const files=['./','./index.html','./app.js?v=7.1','./voice.js?v=7','./icon.png','./apple.png','./small.png','./app.webmanifest']
+const prefix='kopol-'+self.registration.scope+'-',version=prefix+'8'
+const files=['./','./index.html','./app.js?v=8','./voice.js?v=7','./icon.png','./apple.png','./small.png','./app.webmanifest']
 self.addEventListener('install',e=>e.waitUntil(caches.open(version).then(c=>c.addAll(files)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(prefix)&&k!==version).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
 self.addEventListener('fetch',e=>{
