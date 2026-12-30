@@ -31,81 +31,105 @@ draft.oninput=()=>count.textContent=fa(parts(draft.value).length)+' کار'
 add.onclick=()=>{let a=parts(draft.value).map(parse);if(!a.length)return draft.focus();tab=0;filter.value='';if(save([...a,...tasks])){draft.value='';draft.oninput()}}
 theme.onclick=()=>localStorage.mode=document.body.classList.toggle('dark')?'dark':'light'
 document.body.classList.toggle('dark',localStorage.mode==='dark')
-let worker,ready=false,timeoutId,stopTimer
-hint.setAttribute('role','status')
-function statusMsg(s,disabled=false){
- hint.textContent=s
- mic.disabled=disabled
- mic.classList.toggle('live',!!rec)
- mic.setAttribute('aria-pressed',String(!!rec))
- mic.setAttribute('aria-label',rec?'توقف ضبط':ready?'ضبط فارسی':'آماده‌سازی مدل فارسی')
+{
+const mic=document.getElementById('mic'),hint=document.getElementById('hint'),panel=el('voicePanel'),player=el('playVoice'),retry=el('retryVoice'),discard=el('clearVoice'),pick=el('pickVoice')
+let recording=null,clip=null,worker=null,ready=false,busy=false,timer,watch,clockId
+function status(s){hint.textContent=s}
+function lock(flag){
+ busy=flag
+ mic.disabled=flag||!!clip
+ retry.disabled=discard.disabled=flag
+ pick.disabled=flag||!!recording||!!clip
 }
-function resetVoice(s){
- clearTimeout(timeoutId)
- worker?.terminate()
- worker=null
- ready=false
- statusMsg(s)
+function fail(msg){
+ clearTimeout(watch)
+ worker?.terminate();worker=null;ready=false
+ lock(false);status(msg+' • صدا تا بستن صفحه می‌مونه. «تبدیل دوباره» رو بزن.')
 }
-function prepare(){
- statusMsg('آماده‌سازی مدل روی دستگاه…',true)
- worker=new Worker('./voice.js?v=3',{type:'module'})
- worker.onerror=()=>resetVoice('اجرای مدل ممکن نشد. دوباره امتحان کن.')
- worker.onmessage=({data})=>{
-  if(data.count)return statusMsg('آماده‌سازی فایل '+fa(data.count)+' از '+fa(data.total)+'…',true)
-  clearTimeout(timeoutId)
-  if(data.error)return resetVoice((ready?'تبدیل صدا انجام نشد. ':'دریافت مدل ناموفق بود. اینترنت و فضای گوشی رو بررسی کن. ')+data.error.slice(0,55))
-  if(data.ready){ready=true;localStorage.voiceTiny='3';return statusMsg('آماده‌ست. برای ضبط بزن، برای پایان دوباره بزن.')}
-  if(data.text){
+function cancelClip(){
+ player.pause()
+ if(player.src)URL.revokeObjectURL(player.src)
+ player.removeAttribute('src')
+ panel.hidden=true;clip=null;lock(false)
+}
+discard.onclick=()=>{cancelClip();status('برای ضبط بزن')}
+async function convert(){
+ if(!clip||busy)return
+ lock(true)
+ status('دارم صدا رو برای تبدیل آماده می‌کنم…')
+ try{
+  const ctx=new OfflineAudioContext(1,1,16000)
+  const audio=await ctx.decodeAudioData(await clip.arrayBuffer())
+  const samples=audio.getChannelData(0).slice(0,400000)
+  let power=0
+  for(const x of samples)power+=x*x
+  if(samples.length<4000||power/samples.length<1e-7){lock(false);return status('صدا ضعیف یا خیلی کوتاهه. پخش کن یا دوباره ضبط کن.')}
+  function run(){
+    status('در حال تبدیل گفتار فارسی به متن…')
+    clearTimeout(watch)
+    watch=setTimeout(()=>fail('تبدیل طول کشید'),120000)
+    worker.postMessage(samples,[samples.buffer])
+  }
+  if(ready)return run()
+  status('آماده‌سازی مدل فارسی • بار اول حدود ۵۲ مگابایت')
+  worker=new Worker('./voice.js?v=4',{type:'module'})
+  worker.onerror=()=>fail('مدل روی این مرورگر اجرا نشد')
+  watch=setTimeout(()=>fail('دریافت مدل طول کشید'),240000)
+  worker.onmessage=({data})=>{
+    if(data.file)return status('دریافت '+data.file+'…')
+    if(data.count)return status('آماده‌سازی فایل '+fa(data.count)+' از '+fa(data.total)+'…')
+    if(data.error)return fail((ready?'خطای تبدیل ':'خطای مدل ')+data.error.slice(0,85))
+    if(data.ready){ready=true;return run()}
+    clearTimeout(watch)
+    if(!data.text){lock(false);return status('متنی تشخیص داده نشد. صدا رو پخش کن و دوباره امتحان کن.')}
     draft.value+=(draft.value?'\n':'')+data.text
     draft.oninput()
-    statusMsg('متن رو بررسی کن و ثبت سریع رو بزن')
-  }else statusMsg('صدایی تشخیص داده نشد. دوباره ضبط کن.')
- }
- timeoutId=setTimeout(()=>resetVoice('آماده‌سازی طول کشید. دوباره بزن.'),240000)
- worker.postMessage('init')
+    cancelClip()
+    status('متن آماده‌ست. بررسی کن و ثبت سریع رو بزن.')
+  }
+  worker.postMessage('init')
+ }catch(e){fail('خطای پردازش صدا '+e.name)}
+}
+retry.onclick=convert
+function receive(blob){
+ if(!blob?.size){lock(false);return status('صدا ضبط نشد. ضبط با گوشی رو امتحان کن.')}
+ clip=blob;player.src=URL.createObjectURL(blob);panel.hidden=false;lock(false);convert()
+}
+pick.onchange=()=>{let file=pick.files[0];pick.value='';if(!file)return
+ if(file.size>6000000)return status('فایل کوتاه‌تر از ۶ مگابایت انتخاب کن.')
+ receive(file)
+}
+function stop(){
+ if(recording?.state==='recording'){status('پایان ضبط…');clearInterval(clockId);mic.disabled=true;recording.stop()}
 }
 mic.onclick=async()=>{
- if(rec){rec.stop();return}
- if(!ready){try{prepare()}catch{resetVoice('مرورگر امکان اجرای مدل رو نداره.')}return}
- let stream,ctx
- const release=()=>{clearTimeout(stopTimer);stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});rec=null}
+ if(recording)return stop()
+ if(busy||clip)return
+ if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return pick.click()
+ lock(true);status('منتظر دسترسی میکروفون…')
+ let stream
+ function release(){
+  clearInterval(clockId);clearTimeout(timer)
+  stream?.getTracks().forEach(t=>t.stop())
+  recording=null;mic.classList.remove('live');mic.setAttribute('aria-label','ضبط فارسی')
+ }
  try{
-  statusMsg('در انتظار اجازهٔ میکروفون…',true)
-  ctx=new AudioContext()
-  await ctx.resume()
   stream=await navigator.mediaDevices.getUserMedia({audio:true})
-  const recording=new MediaRecorder(stream),chunks=[]
-  recording.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
-  recording.onerror=()=>{release();statusMsg('ضبط قطع شد. دوباره بزن.')}
-  recording.onstop=async()=>{
-    if(recording!==rec)return
-    clearTimeout(stopTimer)
-    stream.getTracks().forEach(t=>t.stop())
-    rec=null
-    statusMsg('تبدیل صدا روی دستگاه…',true)
-    try{
-      const audio=await ctx.decodeAudioData(await new Blob(chunks,{type:recording.mimeType}).arrayBuffer())
-      const offlineCtx=new OfflineAudioContext(1,Math.ceil(audio.duration*16000),16000)
-      const input=offlineCtx.createBufferSource()
-      input.buffer=audio;input.connect(offlineCtx.destination);input.start()
-      const samples=(await offlineCtx.startRendering()).getChannelData(0).slice()
-      let power=0
-      for(const v of samples)power+=v*v
-      if(samples.length<4800||power/samples.length<0.000001)return statusMsg('صدا خیلی کوتاه یا ضعیف بود. دوباره بزن.')
-      worker.postMessage(samples,[samples.buffer])
-      timeoutId=setTimeout(()=>resetVoice('پردازش طول کشید. کوتاه‌تر ضبط کن.'),120000)
-    }catch{statusMsg('خواندن صدا ممکن نشد. دوباره ضبط کن.')}
-    finally{release()}
-  }
-  recording.start()
-  rec=recording
-  statusMsg('در حال ضبط • برای پایان دوباره بزن (حداکثر ۲۵ ثانیه)')
-  stopTimer=setTimeout(()=>{if(recording.state==='recording')recording.stop()},25000)
- }catch(e){release();statusMsg(e.name==='NotAllowedError'?'دسترسی میکروفون رو در تنظیمات سایت مجاز کن.':'ضبط شروع نشد. '+e.name)}
+  const r=new MediaRecorder(stream),chunks=[]
+  r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+  r.onerror=()=>{release();lock(false);status('ضبط قطع شد. فایل صوتی انتخاب کن.')}
+  r.onstop=()=>{if(recording!==r)return;release();receive(new Blob(chunks,{type:r.mimeType||chunks[0]?.type}))}
+  r.start();recording=r
+  mic.classList.add('live');mic.setAttribute('aria-label','توقف و تبدیل به متن')
+  lock(false)
+  let n=0
+  const display=()=>status('در حال ضبط '+fa(n++)+' ثانیه • برای تبدیل دوباره بزن')
+  display();clockId=setInterval(display,1000);timer=setTimeout(stop,25000)
+ }catch(e){release();lock(false);status('ضبط شروع نشد ('+e.name+'). مجوز رو بررسی کن یا فایل صوتی انتخاب کن.')}
 }
-window.addEventListener('pagehide',()=>{if(rec?.state==='recording'){rec.stop();rec.stream.getTracks().forEach(t=>t.stop())}})
-if(localStorage.voiceTiny==='3'&&window.caches)caches.open('voice-kopol-tiny-v1').then(c=>c.keys()).then(keys=>{if(keys.length>=9&&!worker)prepare()}).catch(()=>{})
+window.addEventListener('pagehide',stop)
+status('برای ضبط بزن • حداکثر ۲۵ ثانیه')
+}
 ics.onclick=()=>{if(!dateBox.value||!clock.value||!titleBox.value.trim())return alert('عنوان، تاریخ و ساعت لازم است');let stamp=d=>d.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z',start=new Date(dateBox.value+'T'+clock.value),a=document.createElement('a');a.download='Kopol.ics';a.href=URL.createObjectURL(new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kopol//FA','BEGIN:VEVENT','UID:'+current.id+'@kopol','DTSTAMP:'+stamp(new Date()),'DTSTART:'+stamp(start),'DTEND:'+stamp(new Date(+start+1800000)),'SUMMARY:'+titleBox.value.replace(/[;,\\]/g,'\\$&'),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Kopol','TRIGGER:-PT'+lead.value+'M','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n')],{type:'text/calendar'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 notice.onclick=()=>notice.hidden=true
 function tick(){if(document.hidden)return;let due=tasks.filter(x=>!x.done&&!x.alerted&&x.date&&x.time&&Date.now()>=+new Date(x.date+'T'+x.time)-x.lead*60000);if(due.length){notice.textContent='یادآوری • '+due.map(x=>x.title).join('، ')+' ×';notice.hidden=false;save(tasks.map(x=>due.includes(x)?{...x,alerted:true}:x))}else render()}

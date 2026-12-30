@@ -13,17 +13,18 @@ let engine
 const original=fetch.bind(self)
 const urls=Object.keys(hashes)
 async function setup(){
- const cache=await caches.open('voice-kopol-tiny-v1')
+ let cache
+ try{cache=await caches.open('voice-kopol-tiny-v1')}catch{cache={match:async()=>null,put:async()=>{},delete:async()=>{}}}
  const seen=new Set()
  async function asset(url){
    let r=await cache.match(url)
    let data
    for(let i=0;i<2;i++){
-     if(!r){r=await original(url,{credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw Error('HTTP '+r.status)}
+     if(!r){postMessage({file:url.split('/').pop()});r=await original(url,{credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw Error('HTTP '+r.status)}
      data=await r.arrayBuffer()
      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('')
      if(digest===hashes[url]){
-       if(!await cache.match(url))await cache.put(url,new Response(data))
+       if(!await cache.match(url))await cache.put(url,new Response(data)).catch(()=>{})
        postMessage({count:seen.add(url).size,total:urls.length})
        return data
      }
@@ -41,7 +42,7 @@ async function setup(){
  env.backends.onnx.wasm.simd=true
  self.fetch=async input=>{
    const url=typeof input==='string'?input:input.url||String(input)
-   if(!Object.hasOwn(hashes,url))throw Error('unknown asset '+url)
+   if(!Object.prototype.hasOwnProperty.call(hashes,url))throw Error('unknown asset '+url)
    return new Response(await asset(url),{headers:{'Content-Type':url.endsWith('wasm')?'application/wasm':'application/octet-stream'}})
  }
  engine=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{quantized:true})
