@@ -1,20 +1,20 @@
 const hashes={
   "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js": "bcf7cf304e51f470ed59409622b9d6ffbad80dfcf5baf6a40c919e4b9c4ff812",
-  "https://huggingface.co/ripram/whisper-tiny-farsi-distilled-onnx-q8/resolve/main/tokenizer_config.json": "21a4fc0483c14b87f4e0bbc177a9a357479bfa7c95aaf21ad53d71e9c5afafb9",
-  "https://huggingface.co/ripram/whisper-tiny-farsi-distilled-onnx-q8/resolve/main/generation_config.json": "80beb390c5b4c39729d388d67075829cbde89b3a05f97445400be54b2007d086",
-  "https://huggingface.co/ripram/whisper-tiny-farsi-distilled-onnx-q8/resolve/main/preprocessor_config.json": "994838f1fa6462c8b9b3c90edada831f11f3dd8b4664634e18f4694d005c9dbf",
-  "https://huggingface.co/ripram/whisper-tiny-farsi-distilled-onnx-q8/resolve/main/config.json": "ee722618fb64513c6ca47b5e22869152a381f36e2b269ea6e156ff8ac3b52114",
+  "https://huggingface.co/armantee/whisper-base-persian-onnx/resolve/main/tokenizer_config.json": "21a4fc0483c14b87f4e0bbc177a9a357479bfa7c95aaf21ad53d71e9c5afafb9",
+  "https://huggingface.co/armantee/whisper-base-persian-onnx/resolve/main/generation_config.json": "a24ccb25a8638fb23d3acfa0b234982497dd30bb3c577d145619525629f38e97",
+  "https://huggingface.co/armantee/whisper-base-persian-onnx/resolve/main/preprocessor_config.json": "994838f1fa6462c8b9b3c90edada831f11f3dd8b4664634e18f4694d005c9dbf",
+  "https://huggingface.co/armantee/whisper-base-persian-onnx/resolve/main/config.json": "7213ac2f0da51e2c457f66d0e2e5a22256e5ca1eec2eba408be84da4ff6948b2",
   "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/ort-wasm-simd.wasm": "9bd07bababc65f53d061f457233eeae501be7ceb8a2adb9eef52d87fe776d865",
-  "https://huggingface.co/ripram/whisper-tiny-farsi-distilled-onnx-q8/resolve/main/tokenizer.json": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3",
-  "https://huggingface.co/ripram/whisper-tiny-farsi-distilled-onnx-q8/resolve/main/onnx/decoder_model_merged_quantized.onnx": "73fd4fb43f2845d6c79d2aa6597d15430f616fc3a0f8da7f41ea48d326a98b79",
-  "https://huggingface.co/ripram/whisper-tiny-farsi-distilled-onnx-q8/resolve/main/onnx/encoder_model_quantized.onnx": "b78eb80821d8ed3e24ae5378e165d38148e47cfda20767088a2ad2edfc2d959f"
+  "https://huggingface.co/armantee/whisper-base-persian-onnx/resolve/main/tokenizer.json": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3",
+  "https://huggingface.co/armantee/whisper-base-persian-onnx/resolve/main/onnx/decoder_model_merged_quantized.onnx": "c2e04e091049e2c3574de0c1f739e4685fdd04ad3445085cfd7191f8ef424fc9",
+  "https://huggingface.co/armantee/whisper-base-persian-onnx/resolve/main/onnx/encoder_model_quantized.onnx": "8ddabd4484db1ca3676a2f190811ac47e5d39fc485f420671d3a4763c083a535"
 }
 let engine
 const original=fetch.bind(self)
 const urls=Object.keys(hashes)
 async function setup(){
  let cache
- try{cache=await caches.open('voice-kopol-fa-v1')}catch{cache={match:async()=>null,put:async()=>{},delete:async()=>{}}}
+ try{cache=await caches.open('voice-kopol-base-v1')}catch{cache={match:async()=>null,put:async()=>{},delete:async()=>{}}}
  const seen=new Set()
  async function asset(url){
    let r=await cache.match(url)
@@ -44,7 +44,6 @@ async function setup(){
    const url=typeof input==='string'?input:input.url||String(input)
    if(!Object.prototype.hasOwnProperty.call(hashes,url))throw Error('unknown asset '+url)
    let bytes=await asset(url)
-   // Compatibility for this digest-pinned decoder and the bundled ORT Web IR8 reader.
    if(url.endsWith('/decoder_model_merged_quantized.onnx')){
      const header=new Uint8Array(bytes)
      if(header[0]===8&&header[1]===9)header[1]=8
@@ -56,7 +55,7 @@ async function setup(){
    }
    return new Response(bytes,{headers:{'Content-Type':url.endsWith('wasm')?'application/wasm':'application/octet-stream'}})
  }
- engine=await pipeline('automatic-speech-recognition','ripram/whisper-tiny-farsi-distilled-onnx-q8',{quantized:true})
+ engine=await pipeline('automatic-speech-recognition','armantee/whisper-base-persian-onnx',{quantized:true})
  postMessage({ready:true})
 }
 onmessage=async({data})=>{
