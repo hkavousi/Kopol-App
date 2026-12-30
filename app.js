@@ -4,11 +4,11 @@ let t=s.replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩
 if(/هفته (?:آینده|بعد)/.test(t)&&!w){d.setDate(d.getDate()+7);date=key(d)}
 if(w){let i='یکشنبه دوشنبه سهشنبه چهارشنبه پنجشنبه جمعه شنبه'.split(' ').indexOf(w[0]);d.setDate(d.getDate()+(i>=0?(i-d.getDay()+7)%7:w[0].startsWith('پس')?2:w[0]=='فردا'?1:0));date=key(d)}
 let m=t.match(/ساعت\s*(\d{1,2}|یازده|دوازده|ده|نه|هشت|هفت|شش|پنج|چهار|سه|دو|یک)(?::(\d\d)| و (نیم|ربع))?/)
-if(m){let h=Number(m[1])||'صفر یک دو سه چهار پنج شش هفت هشت نه ده یازده دوازده'.split(' ').indexOf(m[1]),min=+(m[2]||0)||(m[3]=='نیم'?30:m[3]?15:0);if(h<12&&/عصر|شب|بعد از ظهر/.test(t))h+=12;if(h>=0&&h<24&&min<60){time=pad(h)+':'+pad(min);date=date||today()}}
+if(m){let h=( /^\d+$/.test(m[1])?Number(m[1]):'صفر یک دو سه چهار پنج شش هفت هشت نه ده یازده دوازده'.split(' ').indexOf(m[1])),min=+(m[2]||0)||(m[3]=='نیم'?30:m[3]?15:0);if(h<12&&/عصر|شب|بعد از ظهر/.test(t)&&!/(نیمه شب|بامداد)/.test(t))h+=12;if(h===12&&/نیمه شب|بامداد/.test(t))h=0;if(h>=0&&h<24&&min<60){time=pad(h)+':'+pad(min);date=date||today()}}
 if(!date&&/هر روز|روزانه|هر هفته|هفتگی/.test(t))date=today();
 return {id:crypto.randomUUID(),title:s,cat:cats[[null,/تیم|پروژه|پروژه|توسعه/,/شرکت|مدیر|کاری|گزارش|جلسه|بانک|مشتری|ایمیل/,/مدرسه|گربه|خانواده|بچه|خرید خانه/,/فرانسه|انگلیسی|درس/,/ورزش|دکتر|پزشک/,/ایده/].findIndex(x=>x?.test(t))]||cats[0],date,time,lead,repeat:/هر روز|روزانه/.test(t)?'daily':/هر هفته|هفتگی|هر (?:شنبه|یکشنبه|دوشنبه|سهشنبه|چهارشنبه|پنجشنبه|جمعه)/.test(t)?'weekly':'',wait:/پیگیر|سپردم|گفتم|منتظر/.test(t),high:/فوری|مهم/.test(t)}
 }
-const parts=s=>s.split(/\n|؛|،?\s*(?:راستی|بعدش|همچنین)|،(?!\s*(?:نیم ساعت قبل|یادم بنداز|\d+ دقیقه قبل))| و (?=فردا|امروز|امشب|پس فردا|برای )/).map(x=>x.trim()).filter(x=>x&&x!='کوپل')
+const parts=s=>s.split(/\n|؛|،?\s*(?:راستی|بعدش|همچنین)|،(?!\s*(?:نیم ساعت قبل|یک ساعت قبل|ربع ساعت قبل|یادم بنداز|[\d۰-۹٠-٩]+ دقیقه قبل))| و (?=فردا|امروز|امشب|پس فردا|برای )/).map(x=>x.trim()).filter(x=>x&&x!='کوپل')
 let tasks=JSON.parse(localStorage.kopol||'[]'),tab=0,current,rec
 const el=id=>document.getElementById(id)
 for(let id of ['cat','filter'])cats.forEach(c=>el(id).add(new Option(c,c)))
@@ -33,10 +33,28 @@ function toggleTask(x){
  return save(next);
 }
 function command(s){
- const t=s.trim().replace(/‌/g,' ').replace(/[؟?!.]+$/,'');
+ const t=s.trim().replace(/[‌\u200f]/g,' ').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[؟?!.]+$/,'').replace(/\s+/g,' ');
+ if(/[\n؛]/.test(s)||/بعدش|همچنین/.test(t))return null;
+ let m=t.match(/^(?:کار |تسک )?(.+?)\s+(?:انجام شد|انجام دادم|انجامش دادم|تمام شد|تموم شد|رو انجام دادم)$/);
+ if(m&&!/یادم بنداز|ثبت کن|اضافه کن/.test(t))return {type:'complete',query:m[1].replace(/\s+(?:رو|را)$/,'').trim()};
+ m=t.match(/^(?:کار |تسک )?(.+?)\s+(?:رو |را )?(?:بنداز|منتقل کن|موکول کن)\s+(.+)$/);
+ if(m){const date=parse(m[2]);if(date.date)return {type:'move',query:m[1].trim(),date:date.date,time:date.time};}
+ if(/^(?:امروز چی دارم|امروز چیکار دارم|برای امروز چی دارم|کارای امروز|کارهای امروز)$/.test(t))return {type:'view',tab:1};
+ if(/^(?:چه کارایی عقب افتاده|چی عقب افتاده)$/.test(t))return {type:'view',tab:2};
  if(/(?:نشون|نشان|لیست|فهرست|چه کار|چی دارم)/.test(t)&&/(کار|تسک|برنامه)/.test(t)&&!/(یادم بنداز|ثبت کن|اضافه کن)/.test(t))return {type:'view',tab:/عقب افتاده|عقب مونده/.test(t)?2:/پیگیری|منتظر/.test(t)?3:/انجام شده|تمام شده/.test(t)?4:/امروز/.test(t)?1:0};
  if(/^(?:با کوپل صحبت کنم|به کوپل وصلم کن|به چت جی پی تی وصلم کن|با کوپل شیر کن|لیست رو برای کوپل بفرست)$/.test(t))return {type:'share'};
  return null;
+}
+function normalizeTitle(s){return String(s).replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[‌\u200f]/g,' ').replace(/[؟?!.،؛]/g,' ').replace(/\s+/g,' ').trim()}
+function candidates(query,rows){const q=normalizeTitle(query);if(q.length<3)return [];const pending=rows.filter(x=>!x.done);const exact=pending.filter(x=>normalizeTitle(x.title)===q);return exact.length?exact:pending.filter(x=>normalizeTitle(x.title).includes(q));}
+function describeCommand(cmd){
+ if(cmd.type==='view')return 'نمایش '+names[cmd.tab]+' کارها';
+ if(cmd.type==='share')return 'انتقال دستی فهرست به گفتگوی ChatGPT';
+ const matches=candidates(cmd.query,tasks);
+ if(!matches.length)return 'کار منطبق پیدا نشد؛ نام دقیق‌تر بگو.';
+ if(matches.length>1)return 'چند کار منطبق پیدا شد؛ نام دقیق‌تر بگو یا از فهرست انتخاب کن.';
+ const x=matches[0];
+ return cmd.type==='complete'?'انجام‌شده: '+x.title:'انتقال «'+x.title+'» به '+jal(cmd.date)+(cmd.time?' ساعت '+fa(cmd.time):'');
 }
 function openTask(x){current=x;titleBox.value=x.title;cat.value=x.cat;dateBox.value=x.date;clock.value=x.time;lead.value=x.lead;el('repeatBox').value=x.repeat||'';waitBox.checked=x.wait;urgent.checked=x.high;del.hidden=!tasks.includes(x);dateBox.onchange();edit.showModal()}
 dateBox.onchange=()=>persian.textContent=jal(dateBox.value)
@@ -44,8 +62,30 @@ plus.onclick=()=>openTask(parse(''));filter.onchange=render
 form.onsubmit=e=>{e.preventDefault();if(!titleBox.value.trim())return;if((clock.value||el('repeatBox').value)&&!dateBox.value)return alert('تاریخ رو انتخاب کن');let x={...current,title:titleBox.value.trim(),cat:cat.value,date:dateBox.value,time:clock.value,repeat:el('repeatBox').value,lead:+lead.value,wait:waitBox.checked,high:urgent.checked,alerted:false};if(save([x,...tasks.filter(y=>y!==current)]))edit.close()}
 del.onclick=()=>{if(confirm('حذف شود؟')&&save(tasks.filter(y=>y!==current)))edit.close()}
 example.onclick=()=>{draft.value+=(draft.value?'\n':'')+'فردا ساعت ده جلسه با تیم، نیم ساعت قبل یادم بنداز، بعدش خرید غذای گربه';draft.oninput()}
-draft.oninput=()=>{const cmd=command(draft.value);const planned=cmd?[]:parts(draft.value).map(parse);count.textContent=fa(planned.length)+' کار';const p=el('preview');p.replaceChildren();if(cmd){p.textContent=cmd.type==='view'?'نمایش فهرست '+names[cmd.tab]:'انتقال دستی فهرست برای گفتگو';return}planned.forEach(x=>{let li=document.createElement('div');li.style.cssText='padding:8px 0;border-top:1px solid #ffffff25;font-size:13px';li.textContent='• '+x.title+' — '+[x.cat,x.date?jal(x.date):'بدون تاریخ',fa(x.time),x.lead?fa(x.lead)+' دقیقه قبل':''].filter(Boolean).join(' / ');p.append(li)})}
-add.onclick=()=>{const cmd=command(draft.value);if(cmd){if(cmd.type==='view'){tab=cmd.tab;filter.value='';render();draft.value='';draft.oninput()}else el('copyTasks').click();return}let a=parts(draft.value).map(parse);if(!a.length)return draft.focus();tab=0;filter.value='';if(save([...a,...tasks])){draft.value='';draft.oninput()}}
+function refreshPreview(){
+ const cmd=command(draft.value),planned=cmd?[]:parts(draft.value).map(parse),p=el('preview');p.replaceChildren();
+ count.textContent=planned.length?fa(planned.length)+' کار':'';
+ add.textContent=cmd?'اجرا':'ثبت کار';
+ if(cmd){const li=document.createElement('div');li.className='preview-item';li.textContent=describeCommand(cmd);p.append(li);return;}
+ planned.forEach(x=>{const li=document.createElement('div');li.className='preview-item';const title=document.createElement('strong');title.textContent=x.title;const meta=document.createElement('small');meta.textContent=[x.cat,x.date?jal(x.date):'بدون تاریخ',fa(x.time),x.lead?fa(x.lead)+' دقیقه قبل':'',x.repeat==='daily'?'روزانه':x.repeat==='weekly'?'هفتگی':''].filter(Boolean).join(' · ');li.append(title,meta);p.append(li);});
+}
+draft.oninput=refreshPreview;
+function clearDraft(){draft.value='';draft.oninput()}
+add.onclick=()=>{
+ const cmd=command(draft.value);
+ if(cmd){
+  if(cmd.type==='view'){tab=cmd.tab;filter.value='';render();clearDraft();return}
+  if(cmd.type==='share'){el('settings').showModal();clearDraft();return}
+  const matches=candidates(cmd.query,tasks);
+  if(matches.length!==1){refreshPreview();return}
+  const x=matches[0];
+  if(!confirm(describeCommand(cmd)+'؟'))return;
+  if(cmd.type==='complete'){if(toggleTask(x)){tab=4;filter.value='';render();clearDraft()}}
+  else if(cmd.type==='move'){if(save(tasks.map(y=>y===x?{...y,date:cmd.date,time:cmd.time||y.time,alerted:false}:y))){tab=0;filter.value='';render();clearDraft()}}
+  return;
+ }
+ let planned=parts(draft.value).map(parse);if(!planned.length)return draft.focus();tab=0;filter.value='';if(save([...planned,...tasks]))clearDraft()
+}
 theme.onclick=()=>localStorage.mode=document.body.classList.toggle('dark')?'dark':'light'
 document.body.classList.toggle('dark',localStorage.mode==='dark')
 {
@@ -69,7 +109,7 @@ function cancelClip(){
  player.removeAttribute('src')
  panel.hidden=true;clip=null;lock(false)
 }
-discard.onclick=()=>{cancelClip();status('برای ضبط بزن')}
+discard.onclick=()=>{cancelClip();status('برای صحبت بزن')}
 let alternate=false, previous='', base=''
 async function convert(){
  if(!clip||busy)return
@@ -91,7 +131,7 @@ async function convert(){
   }
   if(ready)return run()
   status('آماده‌سازی مدل فارسی • بار اول حدود ۱۲۰ مگابایت')
-  worker=new Worker('./voice.js?v=6',{type:'module'})
+  worker=new Worker('./voice.js?v=7',{type:'module'})
   worker.onerror=()=>fail('مدل روی این مرورگر اجرا نشد')
   watch=setTimeout(()=>fail('دریافت مدل طول کشید'),300000)
   worker.onmessage=({data})=>{
@@ -108,7 +148,7 @@ async function convert(){
     previous=draft.value
     draft.oninput()
     mic.disabled=false
-    status(data.uncertain?'خروجی نامطمئنه. با صدا مقایسه کن.':'متن پیشنهادی رو بررسی کن و ثبت سریع رو بزن.')
+    status(data.uncertain?'خروجی نامطمئنه. با صدا مقایسه کن.':'متن پیشنهادی رو بررسی کن و ثبت کار رو بزن.')
   }
   worker.postMessage('init')
  }catch(e){fail('خطای پردازش صدا '+e.name)}
@@ -119,7 +159,7 @@ function receive(blob){
  if(!blob?.size){lock(false);return status('صدا ضبط نشد. ضبط با گوشی رو امتحان کن.')}
  alternate=false;previous=base="";clip=blob;player.src=URL.createObjectURL(blob);panel.hidden=false;lock(false);convert()
 }
-pick.onchange=()=>{let file=pick.files[0];pick.value='';if(!file)return
+pick.onchange=()=>{let file=pick.files[0];pick.value='';if(!file)return;el('settings').close();
  if(file.size>6000000)return status('فایل کوتاه‌تر از ۶ مگابایت انتخاب کن.')
  receive(file)
 }
@@ -130,7 +170,7 @@ mic.onclick=async()=>{
  if(recording)return stop()
  if(busy)return
  if(clip){if(!previous)return;cancelClip()}
- if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return pick.click()
+ if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){el('settings').showModal();return status('ضبط مستقیم در دسترس نیست؛ فایل صوتی انتخاب کن.')}
  lock(true);status('منتظر دسترسی میکروفون…')
  let stream
  function release(){
@@ -153,12 +193,28 @@ mic.onclick=async()=>{
  }catch(e){release();lock(false);status('ضبط شروع نشد ('+e.name+'). مجوز رو بررسی کن یا فایل صوتی انتخاب کن.')}
 }
 window.addEventListener('pagehide',stop)
-status('برای ضبط بزن • حداکثر ۲۵ ثانیه')
+status('برای صحبت بزن • حداکثر ۲۵ ثانیه')
 }
-ics.onclick=()=>{if(!dateBox.value||!clock.value||!titleBox.value.trim())return alert('عنوان، تاریخ و ساعت لازم است');let stamp=d=>d.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z',start=new Date(dateBox.value+'T'+clock.value),a=document.createElement('a');a.download='Kopol.ics';a.href=URL.createObjectURL(new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kopol//FA','BEGIN:VEVENT','UID:'+current.id+'@kopol','DTSTAMP:'+stamp(new Date()),'DTSTART:'+stamp(start),'DTEND:'+stamp(new Date(+start+1800000)),...(el('repeatBox').value?['RRULE:FREQ='+el('repeatBox').value.toUpperCase()]:[]),'SUMMARY:'+titleBox.value.replace(/[;,\\]/g,'\\$&').replace(/\r?\n/g,'\\n'),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Kopol','TRIGGER:-PT'+lead.value+'M','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n')],{type:'text/calendar'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+function calendarText(rows,now=new Date()){
+ const stamp=d=>d.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+ const escape=s=>String(s).replace(/[;,\\]/g,'\\$&').replace(/\r?\n/g,'\\n');
+ const result=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kopol//FA'];
+ rows.forEach(x=>{const start=new Date(x.date+'T'+x.time);if(!Number.isFinite(+start))return;
+ result.push('BEGIN:VEVENT','UID:'+String(x.id).replace(/[^a-zA-Z0-9_-]/g,'')+'@kopol','DTSTAMP:'+stamp(now),'DTSTART:'+stamp(start),'DTEND:'+stamp(new Date(+start+1800000)),'SUMMARY:'+escape(x.title));
+ if(['daily','weekly'].includes(x.repeat))result.push('RRULE:FREQ='+x.repeat.toUpperCase());
+ result.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Kopol','TRIGGER:-PT'+([0,15,30,60].includes(+x.lead)?+x.lead:0)+'M','END:VALARM','END:VEVENT');
+ });
+ return [...result,'END:VCALENDAR',''].join('\r\n');
+}
+function downloadCalendar(rows){
+ const link=document.createElement('a');link.download='Kopol.ics';link.href=URL.createObjectURL(new Blob([calendarText(rows)],{type:'text/calendar;charset=utf-8'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+}
+ics.onclick=()=>{if(!dateBox.value||!clock.value||!titleBox.value.trim())return alert('عنوان، تاریخ و ساعت لازم است');downloadCalendar([{...current,title:titleBox.value,date:dateBox.value,time:clock.value,lead:+lead.value,repeat:el('repeatBox').value}])}
+el('allCalendar').onclick=()=>{const rows=tasks.filter(x=>!x.done&&x.date&&x.time);if(!rows.length)return alert('کار زمان‌دار ثبت نشده.');downloadCalendar(rows)};
 notice.onclick=()=>notice.hidden=true
-function tick(){if(document.hidden)return;let due=tasks.filter(x=>!x.done&&!x.alerted&&x.date&&x.time&&Date.now()>=+new Date(x.date+'T'+x.time)-x.lead*60000);if(due.length){notice.textContent='یادآوری • '+due.map(x=>x.title).join('، ')+' ×';notice.hidden=false;save(tasks.map(x=>due.includes(x)?{...x,alerted:true}:x))}else render()}
-tick();setInterval(tick,15000);document.addEventListener('visibilitychange',tick)
+let lastRenderedDay=today();
+function tick(){if(document.hidden)return;let due=tasks.filter(x=>!x.done&&!x.alerted&&x.date&&x.time&&Date.now()>=+new Date(x.date+'T'+x.time)-x.lead*60000);if(due.length){notice.textContent='یادآوری • '+due.map(x=>x.title).join('، ')+' ×';notice.hidden=false;save(tasks.map(x=>due.includes(x)?{...x,alerted:true}:x))}else if(lastRenderedDay!==today()){lastRenderedDay=today();render()}}
+render();tick();setInterval(tick,15000);document.addEventListener('visibilitychange',tick)
 
 if('serviceWorker' in navigator){
  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{
@@ -186,3 +242,6 @@ el('taskFile').onchange=async()=>{const input=el('taskFile'),file=input.files[0]
 el('copyTasks').onclick=async()=>{if(!tasks.length)return alert('هنوز کاری ثبت نشده.');const msg='فهرست کارهای کوپل برای بررسی و برنامه‌ریزی:\n'+tasks.map(x=>[x.done?'✓':'○',x.title,x.cat,x.date?jal(x.date):'بدون تاریخ',x.time,x.high?'مهم':'',x.wait?'پیگیری':''].filter(Boolean).join(' | ')).join('\n');
  try{await navigator.clipboard.writeText(msg);alert('فهرست کپی شد. در گفتگوی کوپل جای‌گذاری کن.')}catch{alert('کپی در این مرورگر مجاز نیست. از پشتیبان JSON استفاده کن.')}
 };
+
+el('settingsBtn').onclick=()=>el('settings').showModal();
+el('closeSettings').onclick=()=>el('settings').close();
